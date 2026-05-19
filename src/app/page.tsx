@@ -99,42 +99,52 @@ export default function Home() {
     setIsCopying(true);
 
     try {
-      const htmlSegments: string[] = [];
+      // Convert each image to PNG File via canvas (ensure .png format)
+      const formData = new FormData();
 
       for (const img of selected) {
-        // Load image into canvas and export as Base64 PNG
-        const dataUrl = await new Promise<string>((resolve, reject) => {
+        // Load image into canvas and export as PNG
+        const pngFile = await new Promise<File>((resolve, reject) => {
           const el = new Image();
           el.crossOrigin = "anonymous";
           el.onload = () => {
             const c = document.createElement("canvas");
             c.width = el.naturalWidth;
             c.height = el.naturalHeight;
-            const ctx = c.getContext("2d");
-            if (!ctx) return reject(new Error("Failed to get canvas context"));
-            ctx.drawImage(el, 0, 0);
-            resolve(c.toDataURL("image/png"));
+            c.getContext("2d")!.drawImage(el, 0, 0);
+            c.toBlob(
+              (blob) => {
+                if (blob) {
+                  const name = img.name.replace(/\.[^.]+$/, "") + ".png";
+                  resolve(new File([blob], name, { type: "image/png" }));
+                } else {
+                  reject(new Error("toBlob failed"));
+                }
+              },
+              "image/png"
+            );
           };
-          el.onerror = () => reject(new Error(`Failed to load image: ${img.name}`));
+          el.onerror = () => reject(new Error("Image load failed"));
           el.src = img.url;
         });
 
-        htmlSegments.push(`<img src="${dataUrl}" />`);
+        formData.append("images", pngFile);
       }
 
-      const htmlString = htmlSegments.join("");
-      const htmlBlob = new Blob([htmlString], { type: "text/html" });
-      const textBlob = new Blob([`Copied ${selected.length} images`], { type: "text/plain" });
-
-      const clipboardItem = new ClipboardItem({
-        "text/html": htmlBlob,
-        "text/plain": textBlob,
+      // Send to server
+      const res = await fetch("/api/copy", {
+        method: "POST",
+        body: formData,
       });
 
-      await navigator.clipboard.write([clipboardItem]);
+      const data = await res.json();
+
+      if (!res.ok) {
+        throw new Error(data.error || "Server error");
+      }
 
       toast.success(
-        `✅ ${selected.length} images copied! Paste (Ctrl+V) into Messenger.`,
+        `✅ ${data.count} images copied! Paste (Ctrl+V) into Messenger.`,
         { duration: 5000 }
       );
     } catch (err: any) {
@@ -326,7 +336,7 @@ export default function Home() {
           Select → <strong>Copy</strong> → Messenger → <strong>Ctrl+V</strong>
           <br />
           <span className="text-muted-foreground/60">
-            Works in Messenger, Word, and rich-text editors
+            Uses Windows clipboard (same as Explorer)
           </span>
         </div>
       </footer>
